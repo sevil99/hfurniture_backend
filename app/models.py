@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Numeric, DateTime
+from sqlalchemy import Column, Integer, String, ForeignKey, Numeric, DateTime, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
@@ -26,11 +26,13 @@ class Product(Base):
     description = Column(String)
     price = Column(Numeric(10, 2), nullable=False)
     stock = Column(Integer, default=0)
+    images = Column(JSON, default=list)  # Массив ссылок на картинки ["url1", "url2", ...]
 
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=False)
 
     category = relationship("Category", back_populates="products")
     order_items = relationship("OrderItem", back_populates="product")
+    attributes = relationship("ProductAttribute", back_populates="product", cascade="all, delete-orphan")
 
 
 # ======================
@@ -40,7 +42,10 @@ class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True)
-    email = Column(String, nullable=False, unique=True)
+    email = Column(String, nullable=True, unique=True)  # Необязательное, если регистрация по телефону
+    phone = Column(String, nullable=True, unique=True)  # Для регистрации по телефону
+    name = Column(String, nullable=True)  # Имя
+    surname = Column(String, nullable=True)  # Фамилия
     password_hash = Column(String, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
 
@@ -80,3 +85,31 @@ class OrderItem(Base):
 
     order = relationship("Order", back_populates="items")
     product = relationship("Product", back_populates="order_items")
+
+
+# ======================
+# Характеристики товаров (фильтры)
+# ======================
+class ProductAttribute(Base):
+    """
+    Таблица для хранения характеристик товаров (ширина, высота, цвет и т.д.)
+    Гибкая структура: key-value для любых атрибутов
+    """
+    __tablename__ = "product_attributes"
+
+    id = Column(Integer, primary_key=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    
+    # Название характеристики (например: "Ширина", "Высота", "Цвет", "Материал")
+    attribute_name = Column(String, nullable=False)
+    
+    # Значение характеристики (например: "120", "80", "Белый", "Дерево")
+    attribute_value = Column(String, nullable=False)
+    
+    # Единица измерения (опционально: "см", "кг", и т.д.)
+    unit = Column(String, nullable=True)
+
+    product = relationship("Product", back_populates="attributes")
+
+
+# ======================
