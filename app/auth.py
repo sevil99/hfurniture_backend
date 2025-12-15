@@ -6,8 +6,8 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
-from sqlalchemy.orm import Session
 
+from app.database import DbDependency
 from app.schemas import TokenData
 
 SECRET_KEY = "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7"
@@ -27,19 +27,19 @@ def get_password_hash(password):
     return password_hash.hash(password)
 
 
-def get_user_by_email(db: Session, email: str):
+def get_user_by_email(db, email: str):
     """Получить пользователя из БД по email"""
     from app.models import User
     return db.query(User).filter(User.email == email).first()
 
 
-def get_user_by_phone(db: Session, phone: str):
+def get_user_by_phone(db, phone: str):
     """Получить пользователя из БД по телефону"""
     from app.models import User
     return db.query(User).filter(User.phone == phone).first()
 
 
-def get_user_by_login(db: Session, login: str):
+def get_user_by_login(db, login: str):
     """Получить пользователя из БД по email или телефону"""
     from app.models import User
     # Сначала пробуем найти по email
@@ -50,7 +50,7 @@ def get_user_by_login(db: Session, login: str):
     return db.query(User).filter(User.phone == login).first()
 
 
-def authenticate_user(db: Session, login: str, password: str):
+def authenticate_user(db, login: str, password: str):
     """Аутентификация пользователя через БД (по email или телефону)"""
     user = get_user_by_login(db, login)
     if not user:
@@ -73,14 +73,9 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None):
 
 async def get_current_user(
     token: Annotated[str, Depends(oauth2_scheme)],
-    db: Session = Depends()
+    db: DbDependency,
 ):
     """Получить текущего пользователя из токена"""
-    from app.main import get_db
-    
-    # Получаем db сессию
-    db = next(get_db())
-    
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -102,7 +97,7 @@ async def get_current_user(
 
 
 async def get_current_active_user(
-    current_user = Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """Проверить что пользователь активен"""
     # В модели User нет поля disabled, так что просто возвращаем пользователя

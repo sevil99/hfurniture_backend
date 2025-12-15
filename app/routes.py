@@ -2,22 +2,35 @@ from datetime import timedelta
 from typing import List, Optional
 from typing_extensions import Annotated
 
-from app.auth import ACCESS_TOKEN_EXPIRE_MINUTES, authenticate_user, create_access_token, get_current_active_user, get_password_hash
-from app.schemas import *
-from .main import app, get_db
-from .models import Category, Product, Order, OrderItem, User
-from sqlalchemy.orm import Session
 from fastapi import Depends, HTTPException, status
+
+from app.auth import ACCESS_TOKEN_EXPIRE_MINUTES, authenticate_user, create_access_token, get_current_active_user, get_password_hash
+from app.database import DbDependency
+from app.schemas import (
+    CategoryOut,
+    CategoryCreate,
+    ProductOut,
+    ProductCreate,
+    ProductUpdate,
+    OrderOut,
+    OrderCreate,
+    UserOut,
+    UserCreate,
+    Token,
+    LoginRequest,
+)
+from .main import app
+from .models import Category, Product, Order, OrderItem, User
 
 @app.get("/")
 def root():
     return {
         "status": "ok",
-        "hint": "Open /docs or try GET /categories, GET /products"
+        "hint": "Hello world!"
     }
 
 @app.post("/orders", response_model=OrderOut)
-def create_order(order: OrderCreate, db: Session = Depends(get_db)):
+def create_order(order: OrderCreate, db: DbDependency):
     
     # Проверяем существование пользователя
     user = db.query(User).filter(User.id == order.user_id).first()
@@ -76,14 +89,36 @@ def create_order(order: OrderCreate, db: Session = Depends(get_db)):
     
     return new_order
 
+
 @app.get("/categories", response_model=List[CategoryOut])
-def get_categories(db: Session = Depends(get_db)):
+def get_categories(db: DbDependency):
     return db.query(Category).order_by(Category.id).all()
+
+
+@app.post("/categories", response_model=CategoryOut)
+def create_category(category: CategoryCreate, db: DbDependency):
+    """Создать новую категорию"""
+    
+    # Проверяем, что категория с таким названием не существует
+    existing_category = db.query(Category).filter(Category.name == category.name).first()
+    if existing_category:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Category with name '{category.name}' already exists"
+        )
+    
+    # Создаем новую категорию
+    new_category = Category(name=category.name)
+    db.add(new_category)
+    db.commit()
+    db.refresh(new_category)
+    
+    return new_category
 
 
 # Получение продуктов по категории
 @app.get("/categories/{category_id}", response_model=List[ProductOut])
-def get_category_products(category_id: int, db: Session = Depends(get_db)):
+def get_category_products(category_id: int, db: DbDependency):
     category = db.query(Category).filter(Category.id == category_id).first()
     if not category:
         raise HTTPException(status_code=404, detail="Category not found")
@@ -93,7 +128,7 @@ def get_category_products(category_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/products/{product_id}", response_model=ProductOut)
-def get_product(product_id: int, db: Session = Depends(get_db)):
+def get_product(product_id: int, db: DbDependency):
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -101,7 +136,7 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/orders/{order_id}", response_model=OrderOut)
-def get_order(order_id: int, db: Session = Depends(get_db)):
+def get_order(order_id: int, db: DbDependency):
     order = db.query(Order).filter(Order.id == order_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -112,7 +147,7 @@ def get_order(order_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/users/{user_id}/orders", response_model=List[OrderOut])
-def get_user_orders(user_id: int, db: Session = Depends(get_db)):
+def get_user_orders(user_id: int, db: DbDependency):
     """Получить все заказы пользователя"""
     
     # Проверяем существование пользователя
@@ -128,7 +163,7 @@ def get_user_orders(user_id: int, db: Session = Depends(get_db)):
 # ============== Регистрация и авторизация ==============
 
 @app.post("/register", response_model=UserOut)
-def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
+def register_user(user_data: UserCreate, db: DbDependency):
     """Регистрация нового пользователя (по email или телефону)"""
     
     # Проверяем что указан хотя бы email или телефон
@@ -175,7 +210,7 @@ def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
 @app.post("/login", response_model=Token)
 async def login_with_json(
     credentials: LoginRequest,
-    db: Session = Depends(get_db)
+    db: DbDependency
 ) -> Token:
     """Авторизация пользователя (по email или телефону)"""
     user = authenticate_user(db, credentials.login, credentials.password)
@@ -195,27 +230,10 @@ async def login_with_json(
     return Token(access_token=access_token, token_type="bearer")
 
 
-@app.get("/users/me/", response_model=UserOut)
-async def read_users_me(
-    current_user: Annotated[User, Depends(get_current_active_user)],
-):
-    """Получить информацию о текущем пользователе"""
-    return current_user
-
-
-@app.get("/users/me/items/")
-async def read_own_items(
-    current_user: Annotated[User, Depends(get_current_active_user)],
-):
-    """Получить заказы текущего пользователя"""
-    login_identifier = current_user.email if current_user.email else current_user.phone
-    return [{"item_id": "Foo", "owner": login_identifier}]
-
-
 # ============== Управление продуктами ==============
 
 @app.post("/products", response_model=ProductOut)
-def create_product(product: ProductCreate, db: Session = Depends(get_db)):
+def create_product(product: ProductCreate, db: DbDependency):
     """Создать новый продукт с характеристиками"""
     from app.models import ProductAttribute
     
@@ -249,7 +267,7 @@ def create_product(product: ProductCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/products/{product_id}/full", response_model=ProductOut)
-def get_product_with_attributes(product_id: int, db: Session = Depends(get_db)):
+def get_product_with_attributes(product_id: int, db: DbDependency):
     """Получить продукт со всеми характеристиками"""
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
@@ -258,7 +276,7 @@ def get_product_with_attributes(product_id: int, db: Session = Depends(get_db)):
 
 
 @app.put("/products/{product_id}", response_model=ProductOut)
-def update_product(product_id: int, product_update: ProductUpdate, db: Session = Depends(get_db)):
+def update_product(product_id: int, product_update: ProductUpdate, db: DbDependency):
     """Обновить продукт"""
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
@@ -284,7 +302,7 @@ def update_product(product_id: int, product_update: ProductUpdate, db: Session =
 
 
 @app.delete("/products/{product_id}")
-def delete_product(product_id: int, db: Session = Depends(get_db)):
+def delete_product(product_id: int, db: DbDependency):
     """Удалить продукт"""
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
@@ -299,12 +317,12 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
 
 @app.get("/products/filter", response_model=List[ProductOut])
 def filter_products(
+    db: DbDependency,
     category_id: Optional[int] = None,
     min_price: Optional[float] = None,
     max_price: Optional[float] = None,
     attribute_name: Optional[str] = None,
     attribute_value: Optional[str] = None,
-    db: Session = Depends(get_db)
 ):
     """
     Фильтрация продуктов по различным параметрам
@@ -339,8 +357,8 @@ def filter_products(
 
 @app.get("/products/search", response_model=List[ProductOut])
 def search_products(
+    db: DbDependency,
     q: str,
-    db: Session = Depends(get_db)
 ):
     """Поиск продуктов по названию или описанию"""
     products = db.query(Product).filter(

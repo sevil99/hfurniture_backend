@@ -120,7 +120,7 @@ def init_db():
             phone="+79001234567",
             name="Иван",
             surname="Иванов",
-            password_hash=get_password_hash("password123")  # Правильное хеширование
+            password_hash=get_password_hash("password123") 
         )
         db.add(user)
         db.commit()

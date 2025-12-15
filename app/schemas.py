@@ -14,6 +14,10 @@ class CategoryOut(BaseModel):
     name: str
 
 
+class CategoryCreate(BaseModel):
+    name: str
+
+
 # ======================
 # Характеристики товаров
 # ======================
