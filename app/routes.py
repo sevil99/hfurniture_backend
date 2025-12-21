@@ -4,7 +4,7 @@ from typing_extensions import Annotated
 
 from fastapi import Depends, HTTPException, status
 
-from app.auth import ACCESS_TOKEN_EXPIRE_MINUTES, authenticate_user, create_access_token, get_current_active_user, get_password_hash
+from app.auth import ACCESS_TOKEN_EXPIRE_MINUTES, authenticate_user, create_access_token, get_current_active_user, get_password_hash, verify_password
 from app.database import DbDependency
 from app.schemas import (
     CategoryOut,
@@ -20,7 +20,13 @@ from app.schemas import (
     LoginRequest,
 )
 from .main import app
-from .models import Category, Product, Order, OrderItem, User
+from .models import Category, Product, Order, OrderItem, User,  Favorite
+
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
 
 @app.get("/")
 def root():
@@ -365,3 +371,91 @@ def search_products(
         (Product.name.ilike(f"%{q}%")) | (Product.description.ilike(f"%{q}%"))
     ).all()
     return products
+
+@app.post("/favorites/{product_id}", response_model=dict)
+def add_to_favorites(
+    product_id: int,
+    db: DbDependency,
+    current_user=Depends(get_current_active_user),
+):
+    # Проверяем товар
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    # Проверяем, не добавлен ли уже
+    existing = db.query(Favorite).filter(
+        Favorite.user_id == current_user.id,
+        Favorite.product_id == product_id
+    ).first()
+
+    if existing:
+        raise HTTPException(status_code=400, detail="Already in favorites")
+
+    favorite = Favorite(
+        user_id=current_user.id,
+        product_id=product_id
+    )
+
+    db.add(favorite)
+    db.commit()
+
+    return {"message": "Added to favorites"}
+
+@app.get("/favorites", response_model=list[ProductOut])
+def get_favorites(
+    db: DbDependency,
+    current_user=Depends(get_current_active_user),
+):
+    favorites = (
+        db.query(Product)
+        .join(Favorite, Favorite.product_id == Product.id)
+        .filter(Favorite.user_id == current_user.id)
+        .all()
+    )
+
+    return favorites
+
+@app.delete("/favorites/{product_id}")
+def remove_from_favorites(
+    product_id: int,
+    db: DbDependency,
+    current_user=Depends(get_current_active_user),
+):
+    favorite = db.query(Favorite).filter(
+        Favorite.user_id == current_user.id,
+        Favorite.product_id == product_id
+    ).first()
+
+    if not favorite:
+        raise HTTPException(status_code=404, detail="Not in favorites")
+
+    db.delete(favorite)
+    db.commit()
+
+    return {"message": "Removed from favorites"}
+
+@app.post("/token")
+def login_for_access_token(
+    db: DbDependency,
+    form_data: OAuth2PasswordRequestForm = Depends(),
+):
+    user = db.query(User).filter(
+        (User.email == form_data.username) |
+        (User.phone == form_data.username)
+    ).first()
+
+    if not user or not verify_password(form_data.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+        )
+
+    login_identifier = user.email if user.email else user.phone
+    access_token = create_access_token({"sub": login_identifier})
+
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer"
+    }

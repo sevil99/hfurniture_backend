@@ -1,5 +1,5 @@
 from app.database import engine, SessionLocal, Base
-from app.models import Category, Product, User, Order, OrderItem, ProductAttribute
+from app.models import Category, Product, User, Order, OrderItem, ProductAttribute, Favorite
 from app.auth import get_password_hash
 
 
@@ -184,6 +184,21 @@ def init_db():
     db.commit()
     print(f"  ✓ Created sample order with {len(order_items)} items")
 
+    # 8 Избранное 
+    print("Creating favorites...")
+
+    existing_favorite = db.query(Favorite).first()
+    if not existing_favorite:
+        favorites = [
+            Favorite(user_id=user.id, product_id=products[0].id),
+            Favorite(user_id=user.id, product_id=products[2].id),
+        ]
+        db.add_all(favorites)
+        db.commit()
+        print(f"  ✓ Created {len(favorites)} favorite items")
+    else:
+        print("  ✓ Favorites already exist")
+
     db.close()
     print("\n" + "=" * 60)
     print("✓ Database initialized successfully!")
@@ -207,7 +222,6 @@ def init_db():
     print("  - Фильтрация продуктов: GET /products/filter?category_id=1&min_price=1000")
     print("  - Поиск продуктов: GET /products/search?q=стул")
     print("=" * 60)
-
 
 if __name__ == "__main__":
     init_db()

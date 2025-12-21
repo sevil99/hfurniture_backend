@@ -159,3 +159,12 @@ class LoginRequest(BaseModel):
     """Схема для логина через JSON (email или phone)"""
     login: str  # Email или телефон
     password: str
+
+# ======================
+# Избранное
+# ======================
+class FavoriteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product: ProductOut

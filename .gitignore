@@ -14,8 +14,8 @@ __pycache__/
 # Logs
 *.log
 
-# IDE / editors
-.vscode/
+# IDE
+.vs/
 .idea/
 
 # OS files
